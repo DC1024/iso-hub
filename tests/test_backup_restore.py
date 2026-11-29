@@ -200,6 +200,29 @@ class RestoreTest(_Base):
         self.assertIn("预览", out)
         self.assertEqual((self.data / "settings.json").read_text(encoding="utf-8"), before)
 
+    def test_same_second_restores_keep_both_snapshots(self):
+        archive = self._make_backup()
+        settings = self.data / "settings.json"
+        archived = settings.read_bytes()
+        settings.write_bytes(b"original")
+        with patch.object(rs.time, "strftime", return_value="20261124-080000"):
+            for _ in range(2):
+                code, _, err = _run(rs, [str(archive), "--data-dir", str(self.data), "--yes"])
+                self.assertEqual(code, 0, err)
+        copies = self.bkdir.glob("pre-restore-*/settings.json")
+        self.assertCountEqual([p.read_bytes() for p in copies], [b"original", archived])
+        self.assertEqual(settings.read_bytes(), archived)
+
+    def test_snapshot_failure_preserves_current_files(self):
+        archive = self._make_backup()
+        for target in (rs.tempfile, rs.shutil):
+            method = "mkdtemp" if target is rs.tempfile else "copy2"
+            with self.subTest(method=method), patch.object(target, method, side_effect=OSError("full")):
+                self.write("settings.json", "current")
+                code, _, err = _run(rs, [str(archive), "--data-dir", str(self.data), "--yes"])
+                self.assertEqual(code, 3, err)
+                self.assertEqual((self.data / "settings.json").read_bytes(), b"current")
+
     def test_restore_overwrites_and_keeps_previous_copy(self):
         archive = self._make_backup()
         self.write("settings.json", '{"changed": true}')

@@ -66,6 +66,32 @@ class SchedulesValidationBase(unittest.TestCase):
         self.assertEqual(self.stored(), [], "%s: 被拒绝的请求不允许落盘" % why)
 
 
+class ScheduleIdTest(SchedulesValidationBase):
+    def test_numeric_create_string_update_and_delete(self):
+        for value in (7, 0):
+            with self.subTest(value=value):
+                self.assertEqual(self.post({"id": value}).status_code, 200)
+                self.assertEqual(self.post({"id": str(value), "name": "updated"}).status_code, 200)
+                self.assertEqual([(s["id"], s["name"]) for s in self.stored()], [(str(value), "updated")])
+                self.client.delete("/api/schedules", query_string={"id": str(value)})
+                self.assertEqual(self.stored(), [])
+
+    def test_legacy_int_update_and_delete_preserve_padded_id(self):
+        for operation in ("update", "delete"):
+            app.save_schedules([{"id": 7}, {"id": "007"}])
+            if operation == "update":
+                self.assertEqual(self.post({"id": "7"}).status_code, 200)
+                self.assertCountEqual([s["id"] for s in self.stored()], ["7", "007"])
+            else:
+                self.client.delete("/api/schedules?id=7")
+                self.assertEqual(self.stored(), [{"id": "007"}])
+
+    def test_invalid_id_rejected_without_writing(self):
+        for value in (True, False, [], {}, 7.5):
+            with self.subTest(value=value):
+                self.assert_rejected({"id": value}, repr(value))
+
+
 class InvalidTypeTest(SchedulesValidationBase):
     def test_unknown_type_rejected(self):
         self.assert_rejected({"name": "x", "type": "every_second", "time": "00:00"},
