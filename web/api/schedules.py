@@ -27,6 +27,12 @@ SCHEDULE_TYPES = ("daily", "weekly", "monthly", "yearly", "once")
 _TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
+def _schedule_id(value):
+    if type(value) is int:
+        return str(value)
+    return value if isinstance(value, str) else None
+
+
 @bp.get("/api/schedules")
 def api_schedules():
     return jsonify({"schedules": core.load_schedules()})
@@ -50,8 +56,12 @@ def api_schedules_add():
     if typ == "once" and scheduled_at <= 0:
         # 一次性任务没有执行时刻 = 永远不会触发(调度器判 scheduled_at 为真才动手)
         return jsonify({"error": "一次性任务必须指定有效的执行时间(scheduled_at)"}), 400
+    raw_id = body.get("id")
+    sid = _schedule_id(raw_id)
+    if raw_id is not None and sid is None:
+        return jsonify({"error": "任务 id 必须为字符串或整数"}), 400
     sched = {
-        "id": body.get("id") or core._sched_id(),
+        "id": sid or core._sched_id(),
         "name": name,
         "type": typ,
         "time": time_str,
@@ -63,7 +73,7 @@ def api_schedules_add():
         "last_run": 0,
     }
     lst = core.load_schedules()
-    lst = [x for x in lst if x.get("id") != sched["id"]]  # 更新或新增
+    lst = [x for x in lst if _schedule_id(x.get("id")) != sched["id"]]  # 更新或新增
     lst.append(sched)
     core.save_schedules(lst)
     return jsonify({"ok": True, "schedules": lst})
@@ -74,7 +84,7 @@ def api_schedules_del():
     sid = request.args.get("id")
     if not sid:
         return jsonify({"error": "缺少 id"}), 400
-    lst = [x for x in core.load_schedules() if x.get("id") != sid]
+    lst = [x for x in core.load_schedules() if _schedule_id(x.get("id")) != sid]
     core.save_schedules(lst)
     return jsonify({"ok": True, "schedules": lst})
 
