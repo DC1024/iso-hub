@@ -24,6 +24,7 @@ import os
 import shutil
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 from typing import NoReturn
@@ -109,14 +110,15 @@ def main() -> int:
         return 0
 
     # 先存旧: 恢复错了还能退回去
-    pre = _default_backup_dir(data_dir) / (PRE_PREFIX + time.strftime("%Y%m%d-%H%M%S"))
+    backup_dir = _default_backup_dir(data_dir)
     try:
-        pre.mkdir(parents=True, exist_ok=True)
-        pre.chmod(0o700)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        prefix = PRE_PREFIX + time.strftime("%Y%m%d-%H%M%S") + "-"
+        pre = Path(tempfile.mkdtemp(prefix=prefix, dir=backup_dir))
     except OSError as e:
         # 存不下旧文件就不该覆盖 —— 这道保险本身就是"恢复错了还能退回去"的前提。
         # 常见原因: 宿主 ./backups 属主不是 10001(容器内改不了)。
-        print("错误: 无法创建恢复前的快照目录 %s: %s" % (pre, e), file=sys.stderr)
+        print("错误: 无法创建恢复前的快照目录 %s: %s" % (backup_dir, e), file=sys.stderr)
         print("提示: 该目录由宿主机决定属主, 请执行 sudo chown -R 10001:10001 <备份目录>;"
               " 或用 ISO_HUB_BACKUP_DIR 指到可写位置。", file=sys.stderr)
         return 3
@@ -124,7 +126,11 @@ def main() -> int:
     for _m, name in members:
         src = data_dir / name
         if src.is_file():
-            shutil.copy2(str(src), str(pre / name))
+            try:
+                shutil.copy2(str(src), str(pre / name))
+            except OSError as e:
+                print("错误: 快照 %s 不完整，备份 %s 失败: %s" % (pre, name, e), file=sys.stderr)
+                return 3
             saved.append(name)
     if saved:
         print("[restore] 当前文件已备份到 %s (%s)" % (pre, ", ".join(saved)))
